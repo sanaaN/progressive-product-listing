@@ -2,27 +2,14 @@ import { Navigate, useSearchParams } from 'react-router';
 import Pagination from './components/Pagination.jsx';
 import ProductGrid from './components/ProductGrid.jsx';
 import { PAGE_SIZE } from './productApi.js';
-import { pageInputSchema } from './productSchema.js';
+import { pageInputSchema, parseIntegerParam } from './productSchema.js';
 import styles from './ProductListingPage.module.css';
 import { useProgressiveProducts } from './useProgressiveProducts.js';
-
-/**
- * Converts the ?page= value to a page number, or null if it is not valid.
- * Only plain digits are accepted ("abc", "1.5", "-1", "1e2" are rejected);
- * the positive safe integer and offset rules are reused from F02.
- */
-function parsePage(rawPage) {
-  if (!/^\d+$/.test(rawPage)) {
-    return null;
-  }
-  const result = pageInputSchema.safeParse(Number(rawPage));
-  return result.success ? result.data : null;
-}
 
 function ProductListingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawPage = searchParams.get('page');
-  const parsedPage = rawPage === null ? 1 : parsePage(rawPage);
+  const parsedPage = rawPage === null ? 1 : parseIntegerParam(rawPage, pageInputSchema);
   const page = parsedPage ?? 1;
 
   const { products, total, summaryStatus, enrichmentStatus, retry } = useProgressiveProducts(page);
@@ -83,7 +70,7 @@ function ProductListingPage() {
               </div>
             )}
           </div>
-          <ProductGrid products={products} enrichmentStatus={enrichmentStatus} />
+          <ProductGrid products={products} enrichmentStatus={enrichmentStatus} page={page} />
         </>
       )}
     </main>

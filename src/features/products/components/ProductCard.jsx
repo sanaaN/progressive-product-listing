@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { Link } from 'react-router';
+import { formatPrice } from '../formatPrice.js';
 import styles from './ProductCard.module.css';
-
-const priceFormatter = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
+import ProductImage from './ProductImage.jsx';
 
 /**
  * One product card. Phase 1 fields are always shown. The three enrichment
@@ -9,35 +9,23 @@ const priceFormatter = new Intl.NumberFormat('en-CA', { style: 'currency', curre
  * skeleton while Phase 2 is loading, the value when it is available, and
  * stay empty otherwise.
  */
-function ProductCard({ product, enrichmentStatus }) {
-  const [imageFailed, setImageFailed] = useState(false);
+function ProductCard({ product, enrichmentStatus, page }) {
   const isEnriching = enrichmentStatus === 'loading';
   const isEnriched = enrichmentStatus === 'success';
 
   return (
     <article className={styles.card}>
       <div className={styles.imageBox}>
-        {imageFailed ? (
-          <div className={styles.imageFallback}>Image unavailable</div>
-        ) : (
-          <img
-            className={styles.image}
-            src={product.thumbnail}
-            alt={product.title}
-            width="300"
-            height="300"
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-          />
-        )}
+        <ProductImage src={product.thumbnail} alt={product.title} />
       </div>
 
       <h2 className={styles.title}>
-        <a className={styles.link} href={`/products/${product.id}`}>
+        {/* The listing page travels with the link, for "Back to Products". */}
+        <Link className={styles.link} to={`/products/${product.id}`} state={{ fromPage: page }}>
           {product.title}
-        </a>
+        </Link>
       </h2>
-      <p className={styles.price}>{priceFormatter.format(product.price)}</p>
+      <p className={styles.price}>{formatPrice(product.price)}</p>
 
       <div className={styles.enrichment} aria-busy={isEnriching}>
         <p className={styles.slot}>

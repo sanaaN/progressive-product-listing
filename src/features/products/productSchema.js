@@ -136,3 +136,20 @@ export const reviewSchema = z
   .refine((review) => review.rating !== undefined || review.comment !== undefined, {
     message: 'Review has no rating or comment',
   });
+
+// ---------------------------------------------------------------------------
+// URL values
+// ---------------------------------------------------------------------------
+
+/**
+ * Converts a URL value (route or query parameter) to an integer validated by
+ * `schema`, or returns null. Only plain digits are accepted, so values such
+ * as "abc", "1.5", "-1", "1e2" or "0x3" are rejected.
+ */
+export function parseIntegerParam(rawValue, schema) {
+  if (typeof rawValue !== 'string' || !/^\d+$/.test(rawValue)) {
+    return null;
+  }
+  const result = schema.safeParse(Number(rawValue));
+  return result.success ? result.data : null;
+}
