@@ -1,0 +1,45 @@
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.heading {
+  margin: 0 0 16px;
+  font-size: 1.75rem;
+}
+
+.message {
+  padding: 32px 0;
+  text-align: center;
+}
+
+/* Reserved space for the Phase 2 error banner (fits two lines of text). */
+.notice {
+  min-height: 4.5rem;
+  margin-bottom: 8px;
+}
+
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--error-text);
+  background: var(--error-bg);
+}
+
+.error p {
+  margin: 0;
+}
+
+.button {
+  padding: 6px 14px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+}

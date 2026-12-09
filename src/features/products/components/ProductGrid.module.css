@@ -1,0 +1,9 @@
+/* As many 200px+ columns as fit: 1 on small phones, 4+ on desktop. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
