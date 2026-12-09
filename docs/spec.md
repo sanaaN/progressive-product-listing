@@ -132,9 +132,7 @@ Use a custom React hook, useReducer and reusable JavaScript functions to manage 
 
 - Use AbortController to cancel active requests when the page changes or the component unmounts.
 - Use a unique request version for each loading operation to prevent outdated responses and errors from either phase from updating the current state.
-- Support manual retries:
-  - Phase 1: Restart both loading phases.
-  - Phase 2: Keep the existing grid and retry enrichment only.
+- Support a manual retry that restarts both loading phases.
 - Apply the same cancellation and request version checks to retries.
 
 **Acceptance criteria:**
@@ -146,7 +144,7 @@ Use a custom React hook, useReducer and reusable JavaScript functions to manage 
 - Products with missing enrichment data no longer show a loading state once Phase 2 completes.
 - Rapid navigation, including 1 → 2 → 1, never displays stale products or errors.
 - Cancelled requests do not trigger error states.
-- Retrying either phase prevents older requests from updating the state.
+- Retrying prevents older requests from updating the state.
 - Automated tests cover merge logic, independent phase states, cancellation, retries and race conditions.
 
 **Dependencies:** F02.
@@ -182,7 +180,7 @@ Render a responsive grid of product cards using the progressive data-loading lay
 - Show an initial loading placeholder while Phase 1 is loading.
 - Show an empty state when no products are returned.
 - Show an error message with a retry option if Phase 1 fails.
-- If Phase 2 fails, show a page-level error with a retry option without blocking or hiding the grid.
+- If Phase 2 fails, show a page-level error with a retry option that reloads the page data, without blocking or hiding the grid while the error is shown.
 
 
 **Acceptance criteria:**
