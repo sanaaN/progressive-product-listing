@@ -84,14 +84,25 @@ Keep product API requests, validation and data mapping separate from application
 - Use `fetchClient` and pass the caller's `AbortSignal`.
 - Use a page size of 16 and calculate the offset from the page number.
 - Validate API responses using Zod and map them to the internal models defined in Section 6.
+- Isolate validation failures:
+  - Reject responses with invalid structure, pagination metadata or request-response inconsistencies.
+  - Phase 1: exclude invalid products while preserving the order of valid products.
+  - Phase 2: exclude items with invalid IDs and discard invalid optional fields.
+  - Product details: reject invalid required fields and discard invalid optional fields and reviews.
+  - Treat non-empty list responses containing no valid products as validation failures.
+  - Preserve pagination metadata without fetching replacement products.
+  - Report validation issues through lightweight diagnostics without exposing raw API values.
 - Validate product IDs and pagination inputs.
-- Remove duplicate products by ID, keeping the first occurrence and preserving the original order.
+- Remove duplicate products by ID, keeping the first valid occurrence and preserving order.
 
 **Acceptance criteria:**
 
 - Valid requests use the correct endpoints and parameters and return mapped product data.
 - Invalid inputs are rejected before making an API request.
-- Invalid required fields or pagination metadata result in a validation error.
+- Invalid response structure, pagination metadata or `skip`/`id` mismatches result in a validation error.
+- Invalid products are excluded and invalid optional fields are discarded without rejecting valid data.
+- A non-empty response with no valid products results in a validation error.
+- Original pagination metadata is preserved after products are excluded or deduplicated.
 - Missing optional fields are handled without rejecting otherwise valid responses.
 - Responses containing duplicate product IDs return unique products while preserving their original order.
 - Unit tests cover request parameters, validation, mapping and deduplication.
@@ -148,7 +159,7 @@ Render a responsive grid of product cards using the progressive data-loading lay
 
 **Product cards**
 
-- Display 16 products per page, or fewer if there are not enough remaining.
+- Display 16 products per page, or fewer if there are not enough remaining or some products were excluded by validation.
 - Display Phase 1 fields as soon as they are available:
   - Product thumbnail.
   - Title.
@@ -262,7 +273,7 @@ Build a dedicated product details page using React Router.
 - Selecting a product opens its details page.
 - Opening a product URL directly loads its details without relying on the listing data.
 - Available product information is displayed in clearly organized sections.
-- Missing optional fields do not prevent the page from rendering.
+- Missing or invalid optional fields do not prevent the page from rendering.
 - Invalid product IDs do not trigger API requests.
 - Missing products and failed requests show the appropriate states.
 - Outdated responses and errors do not update the current page.
@@ -320,7 +331,10 @@ Page numbering starts at 1.
 - Verify the API contract before defining the Zod schemas, especially which fields are optional.
 - Map API responses to the internal models, keeping only the fields used by the application.
 - Phase 2 fetches full product objects but maps only the fields needed for listing enrichment.
-- Missing optional fields should not cause validation to fail.
+- Required fields: summary `id`, `title`, `price`, `thumbnail`; enrichment `id`; details `id`, `title`, `price`.
+- Optional fields may be absent; invalid optional values are discarded.
+- Reviews without a rating or comment are excluded.
+- Page responses contain at most 16 products and a `limit` of at most 16; empty pages with `limit: 0` are valid.
 - Preserve Phase 1 fields, product order, membership and pagination metadata when merging enrichment data.
 
 
@@ -368,10 +382,12 @@ The directory structure is a starting point and can evolve as features are imple
 - Start enrichment after Phase 1 succeeds to prioritize the initial grid and keep the loading logic simple.
 - Use a single batch request for enrichment instead of one request per product to reduce network overhead.
 - Use Phase 1 as the source of truth for the product list, order, visible fields and pagination metadata.
-- Remove duplicate products by ID, keeping the first occurrence.
+- Remove duplicate products by ID, keeping the first valid occurrence.
 - Use both `AbortController` and request versions. Cancellation avoids unnecessary work, while request versions prevent outdated responses from updating the state.
 - Fetch product details independently so the details page does not depend on the listing.
 - Validate and map only the API fields used by the application.
+- Isolate validation failures at product and optional-field levels to preserve valid data.
+- Use lightweight console diagnostics instead of external monitoring.
 - Use manual retries and avoid caching, prefetching and automatic retries to keep the implementation simple.
 - Use CSS Modules for component styles and global CSS for shared styles.
 
