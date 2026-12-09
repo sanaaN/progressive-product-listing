@@ -1,14 +1,55 @@
+import { Navigate, useSearchParams } from 'react-router';
+import Pagination from './components/Pagination.jsx';
 import ProductGrid from './components/ProductGrid.jsx';
+import { PAGE_SIZE } from './productApi.js';
+import { pageInputSchema } from './productSchema.js';
 import styles from './ProductListingPage.module.css';
 import { useProgressiveProducts } from './useProgressiveProducts.js';
 
-function ProductListingPage({ page }) {
-  const { products, summaryStatus, enrichmentStatus, retry } = useProgressiveProducts(page);
+/**
+ * Converts the ?page= value to a page number, or null if it is not valid.
+ * Only plain digits are accepted ("abc", "1.5", "-1", "1e2" are rejected);
+ * the positive safe integer and offset rules are reused from F02.
+ */
+function parsePage(rawPage) {
+  if (!/^\d+$/.test(rawPage)) {
+    return null;
+  }
+  const result = pageInputSchema.safeParse(Number(rawPage));
+  return result.success ? result.data : null;
+}
+
+function ProductListingPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawPage = searchParams.get('page');
+  const parsedPage = rawPage === null ? 1 : parsePage(rawPage);
+  const page = parsedPage ?? 1;
+
+  const { products, total, summaryStatus, enrichmentStatus, retry } = useProgressiveProducts(page);
   const hasProducts = summaryStatus === 'success' && products.length > 0;
+  const totalPages = total === null ? null : Math.ceil(total / PAGE_SIZE);
+
+  // Invalid ?page= value: correct the URL to page 1 (already being loaded).
+  if (parsedPage === null) {
+    return <Navigate to="/products" replace />;
+  }
+
+  // Page past the end: Phase 1 returned no products although the catalogue
+  // is not empty. Phase 2 was not started (F03 skips it for empty pages).
+  const isOutOfRange = summaryStatus === 'success' && products.length === 0 && total > 0;
+  if (isOutOfRange && page !== 1) {
+    return <Navigate to="/products" replace />;
+  }
+
+  function goToPage(nextPage) {
+    setSearchParams({ page: String(nextPage) });
+  }
 
   return (
     <main className={styles.page}>
       <h1 className={styles.heading}>Products</h1>
+
+      <Pagination page={page} totalPages={totalPages} onPageChange={goToPage} />
 
       {summaryStatus === 'loading' && (
         <p className={styles.message} role="status">

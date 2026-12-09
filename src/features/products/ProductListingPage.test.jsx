@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ProductListingPage from './ProductListingPage.jsx';
+import App from '../../App.jsx';
 import { useProgressiveProducts } from './useProgressiveProducts.js';
 
 // The hook is tested in F03; here each test sets the state it needs.
@@ -14,7 +15,18 @@ const PRODUCTS = [
   { id: 2, title: 'Desk', price: 1200, thumbnail: 'https://cdn.dummyjson.com/2.webp' },
 ];
 
-function renderPage(hookState) {
+// Shows the current URL so tests can check navigation and redirects.
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
+
+function currentUrl() {
+  return screen.getByTestId('location').textContent;
+}
+
+// Renders the whole app at `url` with an in-memory router.
+function renderPage(hookState, url = '/products') {
   const retry = vi.fn();
   useProgressiveProducts.mockReturnValue({
     products: [],
@@ -26,8 +38,17 @@ function renderPage(hookState) {
     retry,
     ...hookState,
   });
-  render(<ProductListingPage page={1} />);
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <App />
+      <LocationDisplay />
+    </MemoryRouter>,
+  );
   return { retry };
+}
+
+function lastRequestedPage() {
+  return useProgressiveProducts.mock.lastCall[0];
 }
 
 afterEach(() => {
@@ -116,5 +137,84 @@ describe('ProductListingPage', () => {
     expect(screen.queryByRole('img', { name: 'Lamp' })).toBeNull();
     expect(screen.getByText('Image unavailable')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Desk' })).toBeTruthy();
+  });
+});
+
+describe('pagination', () => {
+  const PAGE_STATE = { summaryStatus: 'success', products: PRODUCTS, enrichmentStatus: 'success' };
+
+  function buttons() {
+    return {
+      previous: screen.getByRole('button', { name: 'Previous' }),
+      next: screen.getByRole('button', { name: 'Next' }),
+    };
+  }
+
+  it('loads the page from the URL and shows it', () => {
+    renderPage({ ...PAGE_STATE, total: 194 }, '/products?page=3');
+
+    expect(lastRequestedPage()).toBe(3);
+    expect(screen.getByText('Page 3 of 13')).toBeTruthy();
+  });
+
+  it.each(['abc', '0', '-1', '1.5', '1e2'])(
+    'loads page 1 and corrects the URL for ?page=%s',
+    (value) => {
+      renderPage({ summaryStatus: 'loading' }, `/products?page=${value}`);
+
+      expect(useProgressiveProducts).toHaveBeenCalledWith(1);
+      expect(useProgressiveProducts).not.toHaveBeenCalledWith(Number(value));
+      expect(currentUrl()).toBe('/products');
+    },
+  );
+
+  it('disables both buttons until the total is known', () => {
+    renderPage({ summaryStatus: 'loading', total: null }, '/products?page=2');
+
+    expect(buttons().previous.disabled).toBe(true);
+    expect(buttons().next.disabled).toBe(true);
+    expect(screen.getByText('Page 2')).toBeTruthy();
+  });
+
+  it.each([
+    ['first page', '1', true, false],
+    ['middle page', '5', false, false],
+    ['last page', '13', false, true],
+  ])('on the %s, disables only the buttons outside the boundaries', (_name, page, previousDisabled, nextDisabled) => {
+    renderPage({ ...PAGE_STATE, total: 194 }, `/products?page=${page}`);
+
+    expect(buttons().previous.disabled).toBe(previousDisabled);
+    expect(buttons().next.disabled).toBe(nextDisabled);
+  });
+
+  it('navigates to the next page while the current page is still loading', () => {
+    renderPage({ summaryStatus: 'loading', total: 194 }, '/products?page=3');
+
+    fireEvent.click(buttons().next);
+
+    expect(currentUrl()).toBe('/products?page=4');
+    expect(lastRequestedPage()).toBe(4);
+  });
+
+  it('redirects an out-of-range page to page 1', () => {
+    renderPage({ summaryStatus: 'success', products: [], total: 194 }, '/products?page=99');
+
+    expect(currentUrl()).toBe('/products');
+    expect(lastRequestedPage()).toBe(1);
+  });
+
+  it('shows the empty state without redirecting when the catalogue is empty', () => {
+    renderPage({ summaryStatus: 'success', products: [], total: 0 }, '/products?page=3');
+
+    expect(screen.getByText('No products found.')).toBeTruthy();
+    expect(currentUrl()).toBe('/products?page=3');
+    expect(buttons().previous.disabled).toBe(true);
+    expect(buttons().next.disabled).toBe(true);
+  });
+
+  it('redirects / to /products', () => {
+    renderPage({ summaryStatus: 'loading' }, '/');
+
+    expect(currentUrl()).toBe('/products');
   });
 });

@@ -1,8 +1,13 @@
+import { Navigate, Route, Routes } from 'react-router';
 import ProductListingPage from './features/products/ProductListingPage.jsx';
 
 function App() {
-  // Page 1 for now; F05 reads the page from the URL.
-  return <ProductListingPage page={1} />;
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/products" replace />} />
+      <Route path="/products" element={<ProductListingPage />} />
+    </Routes>
+  );
 }
 
 export default App;

@@ -1,4 +1,4 @@
-/* As many 200px+ columns as fit: 1 on small phones, 4+ on desktop. */
+/* As many 200px+ columns as fit on small screens (1 on phones)... */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -6,4 +6,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* ...and at most 4 per row on wider screens. */
+@media (min-width: 900px) {
+  .grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
