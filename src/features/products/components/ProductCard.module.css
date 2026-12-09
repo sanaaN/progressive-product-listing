@@ -23,8 +23,6 @@
   background: var(--skeleton);
 }
 
-
-
 /* Titles take exactly two lines, so cards line up regardless of length. */
 .title {
   display: -webkit-box;
