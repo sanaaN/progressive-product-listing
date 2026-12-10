@@ -32,9 +32,7 @@ function renderPage(hookState, url = '/products') {
     products: [],
     total: null,
     summaryStatus: 'loading',
-    summaryError: null,
     enrichmentStatus: 'idle',
-    enrichmentError: null,
     retry,
     ...hookState,
   });
@@ -65,7 +63,7 @@ describe('ProductListingPage', () => {
   });
 
   it('shows an error with a working retry button when Phase 1 fails', () => {
-    const { retry } = renderPage({ summaryStatus: 'error', summaryError: new Error('x') });
+    const { retry } = renderPage({ summaryStatus: 'error' });
 
     expect(screen.getByRole('alert').textContent).toContain('We couldn’t load the products.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -115,18 +113,21 @@ describe('ProductListingPage', () => {
     expect(within(desk).queryByText('Lumo')).toBeNull();
   });
 
-  it('keeps the grid visible and offers a retry when Phase 2 fails', () => {
-    const { retry } = renderPage({
-      summaryStatus: 'success',
-      products: PRODUCTS,
-      enrichmentStatus: 'error',
-      enrichmentError: new Error('x'),
-    });
+  it('keeps the grid visible and usable with a message, without a retry, when Phase 2 fails', () => {
+    renderPage({ summaryStatus: 'success', products: PRODUCTS, enrichmentStatus: 'error' });
 
-    expect(screen.getByRole('alert').textContent).toContain('Some product details couldn’t be loaded.');
+    expect(screen.getByRole('alert').textContent).toBe('Product details couldn’t load.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('link', { name: 'Lamp' }).getAttribute('href')).toBe('/products/1');
+  });
+
+  it('shows the image fallback for a product without a thumbnail', () => {
+    const [lamp] = PRODUCTS;
+    renderPage({ summaryStatus: 'success', products: [{ ...lamp, thumbnail: undefined }], enrichmentStatus: 'success' });
+
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText('Image unavailable')).toBeTruthy();
   });
 
   it('shows a fallback when an image fails to load', () => {
@@ -196,11 +197,18 @@ describe('pagination', () => {
     expect(lastRequestedPage()).toBe(4);
   });
 
-  it('redirects an out-of-range page to page 1', () => {
-    renderPage({ summaryStatus: 'success', products: [], total: 194 }, '/products?page=99');
+  it('redirects a page past the last page of the total to page 1', () => {
+    renderPage({ ...PAGE_STATE, total: 194 }, '/products?page=14');
 
     expect(currentUrl()).toBe('/products');
     expect(lastRequestedPage()).toBe(1);
+  });
+
+  it('shows the empty state without redirecting when a page within the total is empty', () => {
+    renderPage({ summaryStatus: 'success', products: [], total: 194 }, '/products?page=2');
+
+    expect(screen.getByText('No products found.')).toBeTruthy();
+    expect(currentUrl()).toBe('/products?page=2');
   });
 
   it('shows the empty state without redirecting when the catalogue is empty', () => {

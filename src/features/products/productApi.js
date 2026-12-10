@@ -1,8 +1,6 @@
 import { fetchClient } from '../../api/fetchClient.js';
 import { mapEnrichmentPage, mapProductDetails, mapSummaryPage } from './productMapper.js';
-import { PAGE_SIZE, pageInputSchema, productIdInputSchema } from './productSchema.js';
-
-export { PAGE_SIZE };
+import { PAGE_SIZE, pageInputSchema, productIdSchema } from './productSchema.js';
 
 const BASE_URL = 'https://dummyjson.com';
 
@@ -42,7 +40,7 @@ export async function fetchProductEnrichment(page, { signal } = {}) {
  * Invalid input rejects before any request is made.
  */
 export async function fetchProduct(id, { signal } = {}) {
-  const validId = productIdInputSchema.parse(id);
+  const validId = productIdSchema.parse(id);
   const url = `${BASE_URL}/products/${validId}`;
 
   const data = await fetchClient(url, { signal });

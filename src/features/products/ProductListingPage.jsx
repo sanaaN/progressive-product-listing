@@ -1,8 +1,7 @@
 import { Navigate, useSearchParams } from 'react-router';
 import Pagination from './components/Pagination.jsx';
 import ProductGrid from './components/ProductGrid.jsx';
-import { PAGE_SIZE } from './productApi.js';
-import { pageInputSchema, parseIntegerParam } from './productSchema.js';
+import { PAGE_SIZE, pageInputSchema, parseIntegerParam } from './productSchema.js';
 import styles from './ProductListingPage.module.css';
 import { useProgressiveProducts } from './useProgressiveProducts.js';
 
@@ -21,10 +20,11 @@ function ProductListingPage() {
     return <Navigate to="/products" replace />;
   }
 
-  // Page past the end: Phase 1 returned no products although the catalogue
-  // is not empty. Phase 2 was not started (F03 skips it for empty pages).
-  const isOutOfRange = summaryStatus === 'success' && products.length === 0 && total > 0;
-  if (isOutOfRange && page !== 1) {
+  // Page past the last page of the total returned by this page's Phase 1
+  // response (F03 does not start Phase 2 for it). An empty catalogue
+  // (total 0) shows the empty state instead of redirecting.
+  const isOutOfRange = summaryStatus === 'success' && total > 0 && page > totalPages;
+  if (isOutOfRange) {
     return <Navigate to="/products" replace />;
   }
 
@@ -63,10 +63,7 @@ function ProductListingPage() {
           <div className={styles.notice}>
             {enrichmentStatus === 'error' && (
               <div className={styles.error} role="alert">
-                <p>Some product details couldn’t be loaded.</p>
-                <button className={styles.button} type="button" onClick={retry}>
-                  Try again
-                </button>
+                <p>Product details couldn’t load.</p>
               </div>
             )}
           </div>

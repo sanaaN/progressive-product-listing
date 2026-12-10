@@ -7,6 +7,7 @@ import {
   productIdSchema,
   productSummarySchema,
   reviewSchema,
+  summaryFieldSchemas,
 } from './productSchema.js';
 
 // ---------------------------------------------------------------------------
@@ -15,64 +16,57 @@ import {
 
 /**
  * Phase 1: validates the page envelope (all-or-nothing), then each product
- * separately. Invalid products are excluded; valid ones keep their order.
+ * separately. Products with invalid required fields are excluded; valid ones
+ * keep their order. An invalid thumbnail is dropped, not the product.
  */
 export function mapSummaryPage(data, expectedSkip) {
   const page = createPageSchema(expectedSkip).parse(data);
   const validProducts = [];
-  const rejected = [];
+  let rejectedCount = 0;
 
-  page.products.forEach((rawProduct, index) => {
+  for (const rawProduct of page.products) {
     const result = productSummarySchema.safeParse(rawProduct);
-    if (result.success) {
-      validProducts.push(result.data);
-    } else {
-      rejected.push({ index, id: readValidId(rawProduct), error: result.error });
+    if (!result.success) {
+      rejectedCount += 1;
+      continue;
     }
-  });
+    const optional = pickValidFields(rawProduct, summaryFieldSchemas, result.data.id);
+    rejectedCount += optional.rejectedCount;
+    validProducts.push({ ...result.data, ...optional.fields });
+  }
 
-  reportRejected('Phase 1 summaries', rejected);
+  reportRejected('Phase 1 summaries', rejectedCount);
   throwIfNoValidProducts(page.products.length, validProducts.length);
 
-  return {
-    products: dedupeById(validProducts),
-    total: page.total,
-    skip: page.skip,
-    limit: page.limit,
-  };
+  return { ...page, products: dedupeById(validProducts) };
 }
 
 /**
  * Phase 2: validates the page envelope (all-or-nothing), then each item.
  * Items with an invalid id are excluded; invalid optional fields are dropped.
  * An item with a valid id and no valid optional fields is kept as { id }.
+ * Duplicate ids are left to mergeProducts, which uses the first item.
  */
 export function mapEnrichmentPage(data, expectedSkip) {
   const page = createPageSchema(expectedSkip).parse(data);
   const validItems = [];
-  const rejected = [];
+  let rejectedCount = 0;
 
-  page.products.forEach((rawItem, index) => {
+  for (const rawItem of page.products) {
     const idResult = productIdSchema.safeParse(rawItem?.id);
     if (!idResult.success) {
-      rejected.push({ index, id: null, field: 'id', error: idResult.error });
-      return;
+      rejectedCount += 1;
+      continue;
     }
+    const optional = pickValidFields(rawItem, enrichmentFieldSchemas, idResult.data);
+    rejectedCount += optional.rejectedCount;
+    validItems.push({ id: idResult.data, ...optional.fields });
+  }
 
-    const id = idResult.data;
-    const fields = pickValidFields(rawItem, enrichmentFieldSchemas, id, rejected);
-    validItems.push({ id, ...fields });
-  });
-
-  reportRejected('Phase 2 enrichment', rejected);
+  reportRejected('Phase 2 enrichment', rejectedCount);
   throwIfNoValidProducts(page.products.length, validItems.length);
 
-  return {
-    products: dedupeById(validItems),
-    total: page.total,
-    skip: page.skip,
-    limit: page.limit,
-  };
+  return { ...page, products: validItems };
 }
 
 /**
@@ -82,17 +76,15 @@ export function mapEnrichmentPage(data, expectedSkip) {
  */
 export function mapProductDetails(data, expectedId) {
   const core = createDetailsCoreSchema(expectedId).parse(data);
-  const rejected = [];
+  const optional = pickValidFields(data, detailsFieldSchemas, core.id);
+  const product = { ...core, ...optional.fields };
 
-  const fields = pickValidFields(data, detailsFieldSchemas, core.id, rejected);
-  const product = { ...core, ...fields };
-
-  const reviews = pickValidReviews(data.reviews, core.id, rejected);
-  if (reviews !== undefined) {
-    product.reviews = reviews;
+  const reviews = pickValidReviews(data.reviews);
+  if (reviews.list !== undefined) {
+    product.reviews = reviews.list;
   }
 
-  reportRejected('Product details', rejected);
+  reportRejected('Product details', optional.rejectedCount + reviews.rejectedCount);
 
   return product;
 }
@@ -121,11 +113,13 @@ export function dedupeById(products) {
 // ---------------------------------------------------------------------------
 
 /**
- * Copies each present and valid optional field. Absent fields are skipped
- * silently; invalid ones are added to `rejected`.
+ * Copies each present and valid optional field. Absent fields are skipped and
+ * not counted; present but invalid ones are dropped, counted and reported with
+ * the validated product id and the field name (never the value).
  */
-function pickValidFields(rawProduct, fieldSchemas, productId, rejected) {
+function pickValidFields(rawProduct, fieldSchemas, productId) {
   const fields = {};
+  let rejectedCount = 0;
 
   for (const [fieldName, schema] of Object.entries(fieldSchemas)) {
     const value = rawProduct[fieldName];
@@ -137,47 +131,42 @@ function pickValidFields(rawProduct, fieldSchemas, productId, rejected) {
     if (result.success) {
       fields[fieldName] = result.data;
     } else {
-      rejected.push({ id: productId, field: fieldName, error: result.error });
+      rejectedCount += 1;
+
+      console.warn('[products] Invalid optional field', {
+        productId,
+        field: fieldName,
+      });
     }
   }
 
-  return fields;
+  return { fields, rejectedCount };
 }
 
 /**
- * Returns the valid reviews, or undefined when the field is absent or is not
- * an array. Invalid reviews are added to `rejected`.
+ * Returns the valid reviews (list is undefined when the field is absent or is
+ * not an array) and the number of present but invalid values dropped.
  */
-function pickValidReviews(rawReviews, productId, rejected) {
+function pickValidReviews(rawReviews) {
   if (rawReviews === undefined) {
-    return undefined;
+    return { list: undefined, rejectedCount: 0 };
   }
-
   if (!Array.isArray(rawReviews)) {
-    const error = new z.ZodError([
-      { code: 'custom', path: [], message: 'Reviews must be an array' },
-    ]);
-    rejected.push({ id: productId, field: 'reviews', error });
-    return undefined;
+    return { list: undefined, rejectedCount: 1 };
   }
 
-  const validReviews = [];
-  rawReviews.forEach((rawReview, index) => {
+  const list = [];
+  let rejectedCount = 0;
+  for (const rawReview of rawReviews) {
     const result = reviewSchema.safeParse(rawReview);
     if (result.success) {
-      validReviews.push(result.data);
+      list.push(result.data);
     } else {
-      rejected.push({ id: productId, field: 'reviews', index, error: result.error });
+      rejectedCount += 1;
     }
-  });
+  }
 
-  return validReviews;
-}
-
-/** Returns the raw id if it is a valid product id, otherwise null. */
-function readValidId(rawProduct) {
-  const result = productIdSchema.safeParse(rawProduct?.id);
-  return result.success ? result.data : null;
+  return { list, rejectedCount };
 }
 
 /**
@@ -192,43 +181,9 @@ function throwIfNoValidProducts(receivedCount, validCount) {
   }
 }
 
-/**
- * Logs one warning per response listing rejected products, fields and reviews.
- *
- * Raw API values are never logged. Each part of an entry comes from a safe
- * source:
- * - index: array position.
- * - id: only set after it passed validation (otherwise null).
- * - field: a key of our own field schemas.
- * - issue path: keys we declared in our schemas plus array indexes
- *   (z.object strips unknown keys without reporting them).
- * - issue text: our own static message for custom issues (refine and
- *   hand-built errors); Zod's fixed issue code for everything else.
- *   Zod's default messages are deliberately not used.
- */
-function reportRejected(context, rejected) {
-  if (rejected.length === 0) {
-    return;
+/** Logs one coarse warning per response. No API values are included. */
+function reportRejected(context, rejectedCount) {
+  if (rejectedCount > 0) {
+    console.warn(`[products] ${context}: ${rejectedCount} rejected`);
   }
-
-  const entries = rejected.map((rejection) => {
-    const entry = {};
-    if (rejection.index !== undefined) {
-      entry.index = rejection.index;
-    }
-    if (rejection.id !== undefined) {
-      entry.id = rejection.id;
-    }
-    if (rejection.field !== undefined) {
-      entry.field = rejection.field;
-    }
-    entry.issues = rejection.error.issues.map((issue) => {
-      const text = issue.code === 'custom' ? issue.message : issue.code;
-      const path = issue.path.join('.');
-      return path === '' ? text : `${path}: ${text}`;
-    });
-    return entry;
-  });
-
-  console.warn(`[products] ${context}: ${rejected.length} rejected`, entries);
 }

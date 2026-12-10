@@ -2,7 +2,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import ProductImage from './components/ProductImage.jsx';
 import { formatPrice } from './formatPrice.js';
 import styles from './ProductDetailsPage.module.css';
-import { parseIntegerParam, productIdInputSchema } from './productSchema.js';
+import { parseIntegerParam, productIdSchema } from './productSchema.js';
 import { useProductDetails } from './useProductDetails.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium' });
@@ -10,8 +10,7 @@ const dateFormatter = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium' });
 function ProductDetailsPage() {
   // Route "/products/:id": the id is always a string, so it is validated here.
   const { id: rawId } = useParams();
-  const id = parseIntegerParam(rawId, productIdInputSchema);
-  const { status, product, retry } = useProductDetails(id);
+  const id = parseIntegerParam(rawId, productIdSchema);
 
   // Listing page sent by the product card link; missing when the URL was
   // opened directly, so the link falls back to page 1.
@@ -25,6 +24,20 @@ function ProductDetailsPage() {
         <span aria-hidden="true">← </span>Back to Products
       </Link>
 
+      {/* The key gives each product id its own instance: React Router keeps
+          this page mounted when only the id changes, so without it a result
+          stored for an earlier visit (A -> B -> A) could be shown again. */}
+      <ProductDetailsContent key={rawId} id={id} />
+    </main>
+  );
+}
+
+/** Loading, not-found, error and success states for one product id. */
+function ProductDetailsContent({ id }) {
+  const { status, product, retry } = useProductDetails(id);
+
+  return (
+    <>
       {status === 'loading' && (
         <p className={styles.message} role="status">
           Loading product…
@@ -48,12 +61,18 @@ function ProductDetailsPage() {
       )}
 
       {status === 'success' && <ProductDetails product={product} />}
-    </main>
+    </>
   );
 }
 
 function ProductDetails({ product }) {
-  const images = product.images ?? (product.thumbnail !== undefined ? [product.thumbnail] : []);
+  // The thumbnail is used when images is missing or empty.
+  const images =
+    product.images !== undefined && product.images.length > 0
+      ? product.images
+      : product.thumbnail !== undefined
+        ? [product.thumbnail]
+        : [];
 
   const stock =
     product.stock === undefined ? undefined : product.stock > 0 ? `${product.stock} in stock` : 'Out of stock';
@@ -92,8 +111,8 @@ function ProductDetails({ product }) {
             </div>
           )}
           {images.map((src, index) => (
-            // Keyed by URL so a failed image never carries over to another product.
-            <div className={styles.imageBox} key={src}>
+            // URL plus index: unique even if the API repeats an image URL.
+            <div className={styles.imageBox} key={`${index}-${src}`}>
               <ProductImage src={src} alt={`${product.title}, image ${index + 1}`} loading="eager" />
             </div>
           ))}

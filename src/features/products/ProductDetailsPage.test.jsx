@@ -7,7 +7,6 @@ import App from '../../App.jsx';
 import { fetchProduct, fetchProductEnrichment, fetchProductSummaries } from './productApi.js';
 
 vi.mock('./productApi.js', () => ({
-  PAGE_SIZE: 16,
   fetchProduct: vi.fn(),
   fetchProductSummaries: vi.fn(),
   fetchProductEnrichment: vi.fn(),
@@ -74,6 +73,9 @@ function TestControls() {
       <div data-testid="location">{location.pathname + location.search}</div>
       <button type="button" onClick={() => navigate('/products/6')}>
         Go to product 6
+      </button>
+      <button type="button" onClick={() => navigate('/products/5')}>
+        Go to product 5
       </button>
     </div>
   );
@@ -151,6 +153,17 @@ describe('ProductDetailsPage', () => {
     expect(document.body.textContent).not.toContain('% off');
   });
 
+  it('shows the thumbnail when the images list is empty', async () => {
+    renderAt('/products/5');
+
+    await settle(() => calls[0].resolve({ ...FULL_PRODUCT, images: [] }));
+
+    const images = screen.getAllByRole('img');
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute('src')).toBe(FULL_PRODUCT.thumbnail);
+    expect(screen.queryByText('Image unavailable')).toBeNull();
+  });
+
   // -------------------------------------------------------------------------
   // Not found and errors
   // -------------------------------------------------------------------------
@@ -211,6 +224,35 @@ describe('ProductDetailsPage', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Chair' })).toBeTruthy();
     expect(screen.queryByText('Desk Lamp')).toBeNull();
+  });
+
+  it('ignores a late error for the previous product', async () => {
+    calls = controlProductCalls({ rejectOnAbort: false });
+    renderAt('/products/5');
+
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Go to product 6' })));
+    await settle(() => calls[1].resolve({ id: 6, title: 'Chair', price: 50 }));
+    await settle(() => calls[0].reject(new HttpError(500, 'Server error')));
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Chair' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows loading, not the earlier result, when returning to a product (5 -> 6 -> 5)', async () => {
+    renderAt('/products/5');
+    await settle(() => calls[0].resolve(FULL_PRODUCT));
+
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Go to product 6' })));
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Go to product 5' })));
+
+    expect(calls[1].signal.aborted).toBe(true);
+    expect(calls[2].id).toBe(5);
+    expect(screen.getByRole('status').textContent).toBe('Loading product…');
+    expect(screen.queryByText('Desk Lamp')).toBeNull();
+
+    await settle(() => calls[2].resolve(FULL_PRODUCT));
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Desk Lamp' })).toBeTruthy();
   });
 
   it('cancels the request when leaving the page', async () => {

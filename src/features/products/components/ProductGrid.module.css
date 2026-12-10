@@ -8,9 +8,10 @@
   list-style: none;
 }
 
-/* ...and at most 4 per row on wider screens. */
+/* ...and at most 4 per row on wider screens. minmax(0, …) keeps columns
+   equal: long content (e.g. a brand added by Phase 2) cannot widen them. */
 @media (min-width: 900px) {
   .grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
