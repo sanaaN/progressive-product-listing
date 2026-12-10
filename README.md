@@ -53,7 +53,7 @@ No API keys or environment variables are required.
 
 The project was developed using VS Code and Claude Code, following a specification-driven approach.
 
-- [`docs/specs.md`](docs/specs.md) — Detailed functional and technical specifications, including expected behavior, architectural decisions, edge cases and acceptance criteria.
+- [`docs/spec.md`](docs/spec.md) — Detailed functional and technical specifications, including expected behavior, architectural decisions, edge cases and acceptance criteria.
 - [`CLAUDE.md`](CLAUDE.md) — Project conventions and guidelines for AI-assisted development.
 
 Implementation was carried out feature by feature, with architectural decisions discussed before implementation and generated code reviewed and tested before moving to the next feature.
