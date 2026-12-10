@@ -40,12 +40,10 @@ describe('progressiveProductsReducer', () => {
       expect(state.enrichmentStatus).toBe('idle');
     });
 
-    it('summaryFailed stores the error', () => {
-      const error = new Error('Network down');
-      const state = reduce([started(1), { type: 'summaryFailed', requestId: 1, error }]);
+    it('summaryFailed marks Phase 1 as failed', () => {
+      const state = reduce([started(1), { type: 'summaryFailed', requestId: 1 }]);
 
       expect(state.summaryStatus).toBe('error');
-      expect(state.summaryError).toBe(error);
       expect(state.products).toEqual([]);
     });
 
@@ -54,7 +52,7 @@ describe('progressiveProductsReducer', () => {
         started(1, 1),
         summaryOk(1),
         { type: 'enrichmentStarted', requestId: 1 },
-        { type: 'enrichmentFailed', requestId: 1, error: new Error('x') },
+        { type: 'enrichmentFailed', requestId: 1 },
       ]);
 
       const state = reducer(previous, started(2, 2));
@@ -90,20 +88,17 @@ describe('progressiveProductsReducer', () => {
       expect(state.products).toEqual([PRODUCTS[0], { ...PRODUCTS[1], brand: 'Oak', stock: 0 }]);
     });
 
-    it('enrichmentFailed stores the error and keeps the products and Phase 1 status', () => {
-      const error = new Error('Timeout');
+    it('enrichmentFailed marks Phase 2 as failed and keeps the products and Phase 1 status', () => {
       const state = reduce([
         started(1),
         summaryOk(1),
         { type: 'enrichmentStarted', requestId: 1 },
-        { type: 'enrichmentFailed', requestId: 1, error },
+        { type: 'enrichmentFailed', requestId: 1 },
       ]);
 
       expect(state.enrichmentStatus).toBe('error');
-      expect(state.enrichmentError).toBe(error);
       expect(state.products).toEqual(PRODUCTS);
       expect(state.summaryStatus).toBe('success');
-      expect(state.summaryError).toBeNull();
     });
   });
 
@@ -113,10 +108,10 @@ describe('progressiveProductsReducer', () => {
 
     it.each([
       ['summarySucceeded', summaryOk(1)],
-      ['summaryFailed', { type: 'summaryFailed', requestId: 1, error: new Error('old') }],
+      ['summaryFailed', { type: 'summaryFailed', requestId: 1 }],
       ['enrichmentStarted', { type: 'enrichmentStarted', requestId: 1 }],
       ['enrichmentSucceeded', { type: 'enrichmentSucceeded', requestId: 1, items: [{ id: 1, brand: 'Old' }] }],
-      ['enrichmentFailed', { type: 'enrichmentFailed', requestId: 1, error: new Error('old') }],
+      ['enrichmentFailed', { type: 'enrichmentFailed', requestId: 1 }],
     ])('ignores %s from an outdated operation', (_name, staleAction) => {
       const state = reducer(currentState, staleAction);
 

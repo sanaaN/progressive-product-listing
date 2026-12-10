@@ -13,7 +13,7 @@ const nonEmptyString = z.string().refine((value) => value.trim() !== '', {
 const httpsUrl = z.url({ protocol: /^https$/, message: 'Must be an https URL' });
 
 // z.int() only accepts safe integers.
-const productId = z.int().positive();
+export const productIdSchema = z.int().positive();
 const price = z.number().min(0);
 const productRating = z.number().min(0).max(5);
 const stock = z.int().min(0);
@@ -29,15 +29,14 @@ export const pageInputSchema = z
     message: 'Page produces an invalid offset',
   });
 
-export const productIdInputSchema = productId;
-
 // ---------------------------------------------------------------------------
 // Page envelope (all-or-nothing)
 // ---------------------------------------------------------------------------
 
 /**
  * Validates the structure and pagination metadata of a product page.
- * Products are left as unknown values: each one is validated separately.
+ * Products are left as unknown values: each one is validated separately, so
+ * the checks below use the raw number of products.
  */
 export function createPageSchema(expectedSkip) {
   return z
@@ -50,25 +49,34 @@ export function createPageSchema(expectedSkip) {
     .refine((page) => page.skip === expectedSkip, {
       message: 'Skip does not match the requested offset',
       path: ['skip'],
+    })
+    // A page can never hold more products than remain after skip. Fewer is
+    // accepted, so a partial but usable response is not rejected.
+    .refine((page) => page.products.length <= Math.max(0, page.total - page.skip), {
+      message: 'More products than remain after skip',
+      path: ['products'],
     });
 }
 
 // ---------------------------------------------------------------------------
-// Phase 1 — product summary (every field required)
+// Phase 1 — product summary
 // ---------------------------------------------------------------------------
 
+// Required fields (all-or-nothing per product).
 export const productSummarySchema = z.object({
-  id: productId,
+  id: productIdSchema,
   title: nonEmptyString,
   price,
-  thumbnail: httpsUrl,
 });
+
+// Optional: an invalid thumbnail is discarded and the card shows a fallback.
+export const summaryFieldSchemas = {
+  thumbnail: httpsUrl,
+};
 
 // ---------------------------------------------------------------------------
 // Phase 2 — enrichment
 // ---------------------------------------------------------------------------
-
-export const productIdSchema = productId;
 
 // Optional fields, validated one by one. Invalid values are discarded.
 export const enrichmentFieldSchemas = {
@@ -88,7 +96,7 @@ export const enrichmentFieldSchemas = {
 export function createDetailsCoreSchema(expectedId) {
   return z
     .object({
-      id: productId,
+      id: productIdSchema,
       title: nonEmptyString,
       price,
     })

@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { fetchProductEnrichment, fetchProductSummaries } from './productApi.js';
+import { PAGE_SIZE } from './productSchema.js';
 import { initialState, progressiveProductsReducer } from './progressiveProductsReducer.js';
 
 /**
@@ -43,15 +44,13 @@ export function useProgressiveProducts(page) {
     products: isCurrentPage ? state.products : [],
     total: state.total,
     summaryStatus: isCurrentPage ? state.summaryStatus : 'loading',
-    summaryError: isCurrentPage ? state.summaryError : null,
     enrichmentStatus: isCurrentPage ? state.enrichmentStatus : 'idle',
-    enrichmentError: isCurrentPage ? state.enrichmentError : null,
     retry,
   };
 }
 
 /**
- * Phase 1, then Phase 2 if Phase 1 returned products.
+ * Phase 1, then Phase 2 if the page is within the total and has products.
  * After each request, a cancelled operation stops without dispatching.
  */
 async function loadPage(page, requestId, signal, dispatch) {
@@ -60,9 +59,9 @@ async function loadPage(page, requestId, signal, dispatch) {
   let summary;
   try {
     summary = await fetchProductSummaries(page, { signal });
-  } catch (error) {
+  } catch {
     if (!signal.aborted) {
-      dispatch({ type: 'summaryFailed', requestId, error });
+      dispatch({ type: 'summaryFailed', requestId });
     }
     return;
   }
@@ -77,7 +76,9 @@ async function loadPage(page, requestId, signal, dispatch) {
     total: summary.total,
   });
 
-  if (summary.products.length === 0) {
+  // No enrichment for a page past the end of the catalogue or without products.
+  const isOutOfRange = page > Math.ceil(summary.total / PAGE_SIZE);
+  if (isOutOfRange || summary.products.length === 0) {
     return;
   }
 
@@ -86,9 +87,9 @@ async function loadPage(page, requestId, signal, dispatch) {
   let enrichment;
   try {
     enrichment = await fetchProductEnrichment(page, { signal });
-  } catch (error) {
+  } catch {
     if (!signal.aborted) {
-      dispatch({ type: 'enrichmentFailed', requestId, error });
+      dispatch({ type: 'enrichmentFailed', requestId });
     }
     return;
   }

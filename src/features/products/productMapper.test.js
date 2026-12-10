@@ -127,6 +127,29 @@ describe.each([
     expect(error.issues[0].path).toEqual(['skip']);
   });
 
+  it('accepts a limit that differs from the number of products', () => {
+    const data = makeApiPage(validProducts, { limit: 16 });
+
+    expect(mapPage(data, 0)).toMatchObject({ limit: 16 });
+  });
+
+  it.each([
+    ['the catalogue is empty', { total: 0 }, 0],
+    ['skip is past the end', { total: 20, skip: 32 }, 32],
+    ['the last page has more products than remain', { total: 33, skip: 32 }, 32],
+  ])('rejects products that exceed what remains after skip when %s', (_case, overrides, expectedSkip) => {
+    const products = [makeApiSummary({ id: 1 }), makeApiSummary({ id: 2 })];
+    const data = makeApiPage(products, overrides);
+
+    expect(() => mapPage(data, expectedSkip)).toThrow(ZodError);
+  });
+
+  it('accepts a partial page with fewer products than remain', () => {
+    const data = makeApiPage(validProducts, { total: 194, skip: 32 });
+
+    expect(mapPage(data, 32).products).toHaveLength(1);
+  });
+
   it('accepts a matching skip', () => {
     const data = makeApiPage(validProducts, { skip: 32 });
 
@@ -194,14 +217,34 @@ describe('mapSummaryPage', () => {
     ['id not an integer', { id: 1.5 }],
     ['id zero', { id: 0 }],
     ['id missing', { id: undefined }],
-    ['thumbnail missing', { thumbnail: undefined }],
-    ['thumbnail http', { thumbnail: 'http://cdn.dummyjson.com/a.webp' }],
-    ['thumbnail javascript', { thumbnail: 'javascript:alert(1)' }],
-    ['thumbnail not a URL', { thumbnail: 'not a url' }],
   ])('excludes a product when %s', (_case, overrides) => {
     const data = makeApiPage([makeApiSummary({ id: 1 }), makeApiSummary({ id: 2, ...overrides })]);
 
     expect(idsOf(mapSummaryPage(data, 0))).toEqual([1]);
+  });
+
+  it.each([
+    ['http', 'http://cdn.dummyjson.com/a.webp'],
+    ['javascript', 'javascript:alert(1)'],
+    ['not a URL', 'not a url'],
+  ])('keeps the product and drops an invalid thumbnail (%s)', (_case, thumbnail) => {
+    const data = makeApiPage([makeApiSummary({ id: 1, thumbnail })]);
+
+    const [product] = mapSummaryPage(data, 0).products;
+
+    expect(product.id).toBe(1);
+    expect('thumbnail' in product).toBe(false);
+    expect(warnSpy).toHaveBeenCalledWith('[products] Phase 1 summaries: 1 rejected');
+  });
+
+  it('keeps a product without a thumbnail and does not count it as rejected', () => {
+    const data = makeApiPage([makeApiSummary({ id: 1, thumbnail: undefined })]);
+
+    const [product] = mapSummaryPage(data, 0).products;
+
+    expect(product.id).toBe(1);
+    expect('thumbnail' in product).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it.each([null, 'abc', 42])('excludes a non-object product (%s)', (rawProduct) => {
@@ -358,7 +401,7 @@ describe('mapEnrichmentPage', () => {
     expect(() => mapEnrichmentPage(data, 0)).toThrow(ZodError);
   });
 
-  it('removes duplicates after validation, keeping the first valid occurrence', () => {
+  it('keeps duplicate ids in order (mergeProducts uses the first one)', () => {
     const data = makeApiPage([
       makeApiProduct({ id: 0, brand: 'Invalid id' }),
       makeApiProduct({ id: 1, brand: 'First' }),
@@ -368,8 +411,8 @@ describe('mapEnrichmentPage', () => {
 
     const page = mapEnrichmentPage(data, 0);
 
-    expect(idsOf(page)).toEqual([1, 2]);
-    expect(page.products[0].brand).toBe('First');
+    expect(idsOf(page)).toEqual([1, 2, 1]);
+    expect(page.products.map((item) => item.brand)).toEqual(['First', 'Essence', 'Second']);
   });
 
   it('preserves the original pagination metadata', () => {
@@ -382,7 +425,6 @@ describe('mapEnrichmentPage', () => {
     const page = mapEnrichmentPage(data, 32);
 
     expect(page).toMatchObject({ total: 194, skip: 32, limit: 2 });
-    expect(page.products).toHaveLength(1);
   });
 });
 
@@ -556,6 +598,7 @@ describe('mapProductDetails', () => {
     const product = mapProductDetails(makeApiProduct({ reviews: 'not reviews' }), 1);
 
     expect('reviews' in product).toBe(false);
+    expect(warnSpy).toHaveBeenCalledWith('[products] Product details: 1 rejected');
   });
 });
 
@@ -566,7 +609,7 @@ describe('mapProductDetails', () => {
 describe('diagnostics', () => {
   const SENTINEL = 'SENTINEL_RAW_VALUE';
 
-  it('reports rejected Phase 1 products in a single warning', () => {
+  it('reports rejected Phase 1 products as one coarse warning', () => {
     const data = makeApiPage([
       makeApiSummary({ id: 1 }),
       makeApiSummary({ id: 2, title: '' }),
@@ -576,51 +619,36 @@ describe('diagnostics', () => {
     mapSummaryPage(data, 0);
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    const [message, entries] = warnSpy.mock.calls[0];
-    expect(message).toBe('[products] Phase 1 summaries: 2 rejected');
-    expect(entries).toEqual([
-      { index: 1, id: 2, issues: ['title: Must not be empty'] },
-      { index: 2, id: 3, issues: ['price: too_small'] },
+    expect(warnSpy.mock.calls[0]).toEqual(['[products] Phase 1 summaries: 2 rejected']);
+  });
+
+  it('warns per invalid enrichment field and counts invalid ids and fields, not missing ones', () => {
+    const data = makeApiPage([
+      makeApiProduct({ id: 1, brand: '' }),
+      makeApiProduct({ id: 0 }),
+      makeApiProduct({ id: 3, brand: undefined, rating: undefined, stock: undefined }),
     ]);
-  });
-
-  it('reports non-custom issues by Zod issue code, not by message', () => {
-    const data = makeApiPage([makeApiSummary({ id: 1 }), makeApiSummary({ id: 2, price: 'abc' })]);
-
-    mapSummaryPage(data, 0);
-
-    const [, entries] = warnSpy.mock.calls[0];
-    expect(entries).toEqual([{ index: 1, id: 2, issues: ['price: invalid_type'] }]);
-  });
-
-  it('reports the field name for discarded enrichment fields and null id for invalid ids', () => {
-    const data = makeApiPage([makeApiProduct({ id: 1, brand: '' }), makeApiProduct({ id: 0 })]);
 
     mapEnrichmentPage(data, 0);
 
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    const [message, entries] = warnSpy.mock.calls[0];
-    expect(message).toBe('[products] Phase 2 enrichment: 2 rejected');
-    expect(entries).toEqual([
-      { id: 1, field: 'brand', issues: ['Must not be empty'] },
-      { index: 1, id: null, field: 'id', issues: ['too_small'] },
+    expect(warnSpy.mock.calls).toEqual([
+      ['[products] Invalid optional field', { productId: 1, field: 'brand' }],
+      ['[products] Phase 2 enrichment: 2 rejected'],
     ]);
   });
 
-  it('reports discarded details fields and reviews', () => {
+  it('warns per invalid details field and counts discarded fields and reviews, not missing ones', () => {
     const product = makeApiProduct({
       weight: 0,
+      sku: undefined,
       reviews: [makeApiReview(), makeApiReview({ rating: 9 })],
     });
 
     mapProductDetails(product, 1);
 
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    const [message, entries] = warnSpy.mock.calls[0];
-    expect(message).toBe('[products] Product details: 2 rejected');
-    expect(entries).toEqual([
-      { id: 1, field: 'weight', issues: ['too_small'] },
-      { index: 1, id: 1, field: 'reviews', issues: ['rating: too_big'] },
+    expect(warnSpy.mock.calls).toEqual([
+      ['[products] Invalid optional field', { productId: 1, field: 'weight' }],
+      ['[products] Product details: 2 rejected'],
     ]);
   });
 
@@ -661,8 +689,12 @@ describe('diagnostics', () => {
       1,
     );
 
-    expect(warnSpy).toHaveBeenCalledTimes(3);
-    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(SENTINEL);
+    // 3 summary warnings plus 5 per-field warnings (thumbnail, brand, rating,
+    // tags, dimensions). Every argument of every call is checked.
+    expect(warnSpy).toHaveBeenCalledTimes(8);
+    for (const args of warnSpy.mock.calls) {
+      expect(JSON.stringify(args)).not.toContain(SENTINEL);
+    }
   });
 
   it('does not warn when nothing is rejected', () => {

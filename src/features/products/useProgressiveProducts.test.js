@@ -130,19 +130,29 @@ describe('phase failures', () => {
     await settle(() => summaries[0].reject(error));
 
     expect(result.current.summaryStatus).toBe('error');
-    expect(result.current.summaryError).toBe(error);
     expect(result.current.enrichmentStatus).toBe('idle');
     expect(fetchProductEnrichment).not.toHaveBeenCalled();
   });
 
   it('does not start Phase 2 when the page has no products', async () => {
-    const { result } = renderProducts(99);
+    const { result } = renderProducts(2);
 
     await settle(() => summaries[0].resolve(summaryPage([], 194)));
 
     expect(result.current.summaryStatus).toBe('success');
     expect(result.current.products).toEqual([]);
     expect(result.current.total).toBe(194);
+    expect(result.current.enrichmentStatus).toBe('idle');
+    expect(fetchProductEnrichment).not.toHaveBeenCalled();
+  });
+
+  it('does not start Phase 2 for a page past the end of the total', async () => {
+    const { result } = renderProducts(20);
+
+    // Products are returned on purpose: the rule uses the page and total.
+    await settle(() => summaries[0].resolve(summaryPage([1, 2], 194)));
+
+    expect(result.current.summaryStatus).toBe('success');
     expect(result.current.enrichmentStatus).toBe('idle');
     expect(fetchProductEnrichment).not.toHaveBeenCalled();
   });
@@ -157,7 +167,6 @@ describe('phase failures', () => {
     expect(result.current.products).toEqual([makeProduct(1), makeProduct(2)]);
     expect(result.current.summaryStatus).toBe('success');
     expect(result.current.enrichmentStatus).toBe('error');
-    expect(result.current.enrichmentError).toBe(error);
   });
 });
 
@@ -176,7 +185,6 @@ describe('cancellation', () => {
     expect(summaries[1].page).toBe(2);
     expect(summaries[1].signal.aborted).toBe(false);
     expect(result.current.summaryStatus).toBe('loading');
-    expect(result.current.summaryError).toBeNull();
   });
 
   it('aborts Phase 2 of the previous page and shows no error', async () => {
@@ -188,7 +196,6 @@ describe('cancellation', () => {
 
     expect(enrichments[0].signal.aborted).toBe(true);
     expect(result.current.enrichmentStatus).toBe('idle');
-    expect(result.current.enrichmentError).toBeNull();
   });
 
   it('aborts the active request on unmount', () => {
@@ -234,7 +241,6 @@ describe('stale responses', () => {
     await settle(() => summaries[0].reject(new Error('Old error')));
 
     expect(result.current.summaryStatus).toBe('success');
-    expect(result.current.summaryError).toBeNull();
     expect(result.current.products).toEqual([makeProduct(20)]);
   });
 
@@ -263,7 +269,6 @@ describe('stale responses', () => {
     await settle(() => enrichments[0].reject(new Error('Old error')));
 
     expect(result.current.enrichmentStatus).toBe('loading');
-    expect(result.current.enrichmentError).toBeNull();
   });
 
   it('never returns products from another page, even before the effect runs', async () => {
@@ -303,7 +308,6 @@ describe('retry', () => {
     expect(summaries).toHaveLength(2);
     expect(summaries[1].page).toBe(1);
     expect(result.current.summaryStatus).toBe('loading');
-    expect(result.current.summaryError).toBeNull();
 
     await settle(() => summaries[1].resolve(summaryPage([1])));
     await settle(() => enrichments[0].resolve(enrichmentPage([{ id: 1, brand: 'A' }])));
@@ -320,7 +324,8 @@ describe('retry', () => {
     await settle(() => result.current.retry());
 
     expect(summaries).toHaveLength(2);
-    expect(result.current.enrichmentError).toBeNull();
+    expect(result.current.summaryStatus).toBe('loading');
+    expect(result.current.enrichmentStatus).toBe('idle');
   });
 
   it('prevents the previous request from updating the state', async () => {

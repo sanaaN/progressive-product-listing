@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Assessment brief (kept out of the public repository)
+docs/*.pdf

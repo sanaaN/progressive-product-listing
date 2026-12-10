@@ -10,9 +10,7 @@ export const initialState = {
   products: [],
   total: null, // last known total (kept while another page loads)
   summaryStatus: 'idle',
-  summaryError: null,
   enrichmentStatus: 'idle',
-  enrichmentError: null,
 };
 
 /**
@@ -31,9 +29,7 @@ export function progressiveProductsReducer(state, action) {
       page: action.page,
       products: [],
       summaryStatus: 'loading',
-      summaryError: null,
       enrichmentStatus: 'idle',
-      enrichmentError: null,
     };
   }
 
@@ -54,7 +50,6 @@ export function progressiveProductsReducer(state, action) {
       return {
         ...state,
         summaryStatus: 'error',
-        summaryError: action.error,
       };
 
     case 'enrichmentStarted':
@@ -74,7 +69,6 @@ export function progressiveProductsReducer(state, action) {
       return {
         ...state,
         enrichmentStatus: 'error',
-        enrichmentError: action.error,
       };
 
     default:

@@ -14,10 +14,26 @@
   text-align: center;
 }
 
-/* Reserved space for the Phase 2 error banner (fits two lines of text). */
+/* Reserved space for the Phase 2 error banner: one compact row of fixed
+   height, so showing the banner never moves the grid, even on phones. */
 .notice {
-  min-height: 4.5rem;
+  height: 2.5rem;
   margin-bottom: 8px;
+}
+
+.notice .error {
+  flex-wrap: nowrap;
+  height: 100%;
+  padding: 0 12px;
+  font-size: 0.875rem;
+}
+
+/* On very narrow screens the message is shortened rather than wrapped. */
+.notice .error p {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .error {

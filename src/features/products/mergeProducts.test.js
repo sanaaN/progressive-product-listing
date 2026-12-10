@@ -79,7 +79,7 @@ describe('mergeProducts', () => {
     expect(merged[0]).toEqual({ ...makeProduct(1), brand: 'A' });
   });
 
-  it('does not introduce duplicates when enrichment contains duplicate ids', () => {
+  it('uses the first enrichment item when ids are duplicated, without introducing duplicates', () => {
     const products = [makeProduct(1), makeProduct(2)];
     const enrichment = [
       { id: 1, brand: 'First' },

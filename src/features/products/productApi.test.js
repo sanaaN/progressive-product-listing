@@ -6,8 +6,8 @@ import {
   fetchProductEnrichment,
   fetchProductSummaries,
   getOffset,
-  PAGE_SIZE,
 } from './productApi.js';
+import { PAGE_SIZE } from './productSchema.js';
 
 const BASE_URL = 'https://dummyjson.com';
 
